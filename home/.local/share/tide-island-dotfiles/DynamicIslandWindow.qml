@@ -190,12 +190,15 @@ PanelWindow {
     readonly property bool themeSwitcherLayerVisible: root.toolOverlayMode === "theme"
     readonly property bool calculatorLayerVisible: root.toolOverlayMode === "calculator"
     readonly property bool webSearchLayerVisible: root.toolOverlayMode === "search"
+    readonly property bool clipboardLayerVisible: root.toolOverlayMode === "clipboard"
     readonly property bool toolOverlayVisible: root.toolOverlayMode !== ""
     readonly property real toolOverlayWidth: root.appLauncherLayerVisible ? Math.min(root.width - 48, 760)
+        : root.clipboardLayerVisible ? Math.min(root.width - 48, 680)
         : (root.themeSwitcherLayerVisible ? Math.min(root.width - 48, 620)
         : (root.calculatorLayerVisible ? Math.min(root.width - 48, 620)
         : (root.webSearchLayerVisible ? Math.min(root.width - 48, 680) : userConfig.islandWidth)))
     readonly property real toolOverlayHeight: root.appLauncherLayerVisible ? 520
+        : root.clipboardLayerVisible ? 380
         : (root.themeSwitcherLayerVisible ? 286
         : (root.calculatorLayerVisible ? 220
         : (root.webSearchLayerVisible ? 170 : userConfig.islandHeight)))
@@ -680,6 +683,13 @@ PanelWindow {
             root.closeToolOverlay();
         else
             root.showToolOverlay("search");
+    }
+
+    function toggleClipboardWindow() {
+        if (root.clipboardLayerVisible)
+            root.closeToolOverlay();
+        else
+            root.showToolOverlay("clipboard");
     }
 
     onOverviewVisibleChanged: {
@@ -2550,6 +2560,27 @@ PanelWindow {
                         textSecondary: root.tideTextSecondaryColor
                         selectedTextColor: root.tideSelectedTextColor
                         showCondition: islandContainer.toolOverlayLayerVisible && root.webSearchLayerVisible
+                        onCloseRequested: root.closeToolOverlay()
+                    }
+                }
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: islandContainer.toolOverlayLayerVisible && root.clipboardLayerVisible
+                visible: active
+
+                sourceComponent: Component {
+                    ClipboardLayer {
+                        textFontFamily: root.textFontFamily
+                        panelColor: root.tidePanelColor
+                        moduleColor: root.tideModuleColor
+                        moduleHover: root.tideModuleHoverColor
+                        borderColor: root.tideBorderColor
+                        accentColor: root.tideAccentColor
+                        textPrimary: root.tideTextPrimaryColor
+                        textSecondary: root.tideTextSecondaryColor
+                        selectedTextColor: root.tideSelectedTextColor
                         onCloseRequested: root.closeToolOverlay()
                     }
                 }

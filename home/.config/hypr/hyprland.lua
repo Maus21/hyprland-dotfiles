@@ -842,6 +842,7 @@ hl.bind(
 	mainMod .. " + Y",
 	hl.dsp.exec_cmd(tide_ipc .. " call tide toggleSearch")
 )
+hl.bind(mainMod .. " + H", hl.dsp.exec_cmd(tide_ipc .. " call tide toggleClipboard"))
 
 -- Tide Island
 hl.bind(

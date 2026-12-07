@@ -24,6 +24,18 @@ Scope {
 
     readonly property var userConfig: UserConfig
 
+    Process {
+        id: clipboardTextWatch
+        command: ["wl-paste", "--type", "text", "--watch", "cliphist", "store"]
+        running: Quickshell.env("WAYLAND_DISPLAY") !== ""
+    }
+
+    Process {
+        id: clipboardImageWatch
+        command: ["wl-paste", "--type", "image", "--watch", "cliphist", "store"]
+        running: Quickshell.env("WAYLAND_DISPLAY") !== ""
+    }
+
     NotificationServer {
         id: notificationServer
 
@@ -382,6 +394,10 @@ Scope {
 
         function toggleSearch() {
             shellRoot.forFocusedWindow((window) => window.toggleWebSearchWindow());
+        }
+
+        function toggleClipboard() {
+            shellRoot.forFocusedWindow((window) => window.toggleClipboardWindow());
         }
 
         function setTheme(themeId: string) {

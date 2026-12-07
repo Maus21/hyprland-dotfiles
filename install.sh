@@ -114,8 +114,8 @@ verify_required_commands() {
   local command_name
   local missing=()
   local required_commands=(
-    awww brightnessctl easyeffects helium-browser jq kitty magick playerctl
-    powerprofilesctl python3 qalc quickshell tide-island wl-copy wpctl xrandr yazi
+    awww brightnessctl cliphist easyeffects helium-browser jq kitty magick playerctl
+    powerprofilesctl python3 qalc quickshell tide-island wl-copy wl-paste wpctl xrandr yazi
   )
 
   if ! $skip_rishot; then

@@ -10,6 +10,7 @@ brightnessctl
 btop
 capitaine-cursors
 chromium
+cliphist
 helium-browser-bin
 easyeffects
 fastfetch

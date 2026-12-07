@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+skill_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_dir=$(cd -- "$skill_dir/../../.." && pwd)
+layer="$repo_dir/home/.local/share/tide-island-dotfiles/qml/island/ClipboardLayer.qml"
+command -v qs >/dev/null
+command -v cliphist >/dev/null
+
+evidence=$(mktemp -d /tmp/tide-clipboard-proof.XXXXXX)
+scratch=$(mktemp -d /tmp/tide-clipboard-run.XXXXXX)
+trap 'rm -rf -- "$scratch"' EXIT
+printf 'Clipboard evidence in %s\n' "$evidence"
+mkdir -m 700 "$scratch/runtime"
+mkdir -p "$scratch/home/.cache" "$scratch/bin"
+cp -- "$layer" "$skill_dir/ClipboardProof.qml" "$scratch/"
+sha256sum "$layer" > "$evidence/source.sha256"
+
+cat > "$scratch/bin/wl-copy" <<'EOF'
+#!/bin/sh
+cat > "${TIDE_PROOF_EVIDENCE:?}/copied.txt"
+EOF
+chmod +x "$scratch/bin/wl-copy"
+export HOME="$scratch/home" XDG_CACHE_HOME="$scratch/home/.cache"
+export XDG_CONFIG_HOME="$scratch/home/.config" XDG_RUNTIME_DIR="$scratch/runtime"
+export PATH="$scratch/bin:$PATH" TIDE_PROOF_EVIDENCE="$evidence"
+unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS HYPRLAND_INSTANCE_SIGNATURE
+
+printf '%s\n' 'one unrelated' | CLIPBOARD_STATE=data cliphist store
+printf 'two <b>kept</b>\n\n' | CLIPBOARD_STATE=data cliphist store
+printf '%s\n' 'two latest' | CLIPBOARD_STATE=data cliphist store
+printf '%s\n' 'sensitive fixture' | CLIPBOARD_STATE=sensitive cliphist store
+cliphist list > "$evidence/seeded-history.txt"
+if grep -Fq 'sensitive fixture' "$evidence/seeded-history.txt"; then
+    printf 'Sensitive clipboard data entered history.\n' >&2
+    exit 1
+fi
+
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    timeout 10s qs --no-color -p "$scratch/ClipboardProof.qml" 2>&1 | tee "$evidence/actions.log"
+grep -Fq 'PASS: Clipboard closed after copying the filtered entry.' "$evidence/actions.log"
+cmp <(printf 'two <b>kept</b>\n\n') "$evidence/copied.txt"
+for image in clipboard-history clipboard-no-match clipboard-selected; do
+    test -s "$evidence/$image.png"
+done
