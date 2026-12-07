@@ -83,7 +83,9 @@ Item {
     property string pressedAddress: ""
     property var windowToplevels: []
     property var windowMoveHints: ({})
+    property var previewsByWorkspace: ({})
     property string _toplevelSig: ""
+    readonly property var emptyPreviews: []
     readonly property var toplevelValues: ToplevelManager.toplevels && ToplevelManager.toplevels.values ? ToplevelManager.toplevels.values : []
 
     signal closeRequested()
@@ -212,6 +214,36 @@ Item {
         const ra = tlv && tlv.HyprlandToplevel ? String(tlv.HyprlandToplevel.address||"") : ""
         return ra.startsWith("0x") ? ra.toLowerCase() : ("0x"+ra).toLowerCase()
     }
+
+    function refreshWorkspacePreviews() {
+        const windows = hyprlandData && hyprlandData.windowByAddress ? hyprlandData.windowByAddress : {};
+        const previews = {};
+        for (const toplevel of windowToplevels) {
+            const address = normalizeToplevelAddress(toplevel);
+            const window = windows[address];
+            if (!window || !window.workspace)
+                continue;
+
+            const hint = windowMoveHint(address);
+            const workspace = hint && hint.workspace !== undefined ? hint.workspace : window.workspace.id;
+            if (!previews[workspace])
+                previews[workspace] = [];
+            previews[workspace].push(toplevel);
+        }
+
+        let changed = Object.keys(previews).length !== Object.keys(previewsByWorkspace).length;
+        for (const workspace in previews) {
+            const previous = previewsByWorkspace[workspace];
+            const next = previews[workspace];
+            if (previous && previous.length === next.length && next.every((item, index) => item === previous[index]))
+                previews[workspace] = previous;
+            else
+                changed = true;
+        }
+        if (changed)
+            previewsByWorkspace = previews;
+    }
+
     function clearToplevels() {
         refreshTimer.stop()
         draggingFromWorkspace = -1; draggingTargetWorkspace = -1; draggingAddress = ""
@@ -243,13 +275,19 @@ Item {
     onShowConditionChanged: showCondition ? scheduleRefresh() : clearToplevels()
     onWorkspaceGroupChanged: scheduleRefresh()
     onToplevelValuesChanged: scheduleRefresh()
+    onWindowToplevelsChanged: refreshWorkspacePreviews()
+    onWindowMoveHintsChanged: refreshWorkspacePreviews()
     Component.onCompleted: scheduleRefresh()
 
     Timer { id: refreshTimer; interval: 80; repeat: false; onTriggered: root.refreshToplevels() }
 
     Connections {
         target: root.hyprlandData
-        function onWindowByAddressChanged() { root.clearMatchedWindowMoveHints(); root.scheduleRefresh() }
+        function onWindowByAddressChanged() {
+            root.clearMatchedWindowMoveHints();
+            root.refreshWorkspacePreviews();
+            root.scheduleRefresh();
+        }
     }
 
     // ── visual ───────────────────────────────────────────────
@@ -325,28 +363,12 @@ Item {
                                     bottomRightRadius: Math.max(wsCell.bottomRightRadius-1,0)
 
                                     Image {
-                                        id: wallpaperImage
-
                                         anchors.fill: parent
-                                        property string requestedSource: root.wallpaperPath
-
-                                        source: ""
+                                        source: root.wallpaperPath
                                         fillMode: Image.PreserveAspectCrop
                                         sourceSize.width: root.cachedWallpaperWidth
                                         sourceSize.height: root.cachedWallpaperHeight
-                                        asynchronous: false; cache: false; opacity: 0.92
-
-                                        function reloadSource() {
-                                            const nextSource = requestedSource;
-                                            source = "";
-                                            Qt.callLater(function() {
-                                                if (wallpaperImage.requestedSource === nextSource)
-                                                    wallpaperImage.source = nextSource;
-                                            });
-                                        }
-
-                                        onRequestedSourceChanged: reloadSource()
-                                        Component.onCompleted: reloadSource()
+                                        opacity: 0.92
                                     }
                                     Rectangle {
                                         anchors.fill: parent
@@ -356,17 +378,13 @@ Item {
                                     Item {
                                         anchors.fill: parent
                                         Repeater {
-                                            model: root.windowToplevels
+                                            model: root.previewsByWorkspace[wsCell.wsValue] || root.emptyPreviews
                                             delegate: WorkspaceOverviewWindow {
                                                 id: clippedTile
                                                 required property var modelData
-                                                readonly property string addr: {
-                                                    const ra = modelData&&modelData.HyprlandToplevel ? String(modelData.HyprlandToplevel.address||"") : ""
-                                                    return ra.startsWith("0x") ? ra.toLowerCase() : ("0x"+ra).toLowerCase()
-                                                }
+                                                readonly property string addr: root.normalizeToplevelAddress(modelData)
                                                 readonly property var vwd: root.hyprlandData&&root.hyprlandData.windowByAddress ? root.hyprlandData.windowByAddress[addr] : null
                                                 readonly property var mh: root.windowMoveHint(addr)
-                                                readonly property int wsId: mh&&mh.workspace!==undefined ? mh.workspace : (vwd&&vwd.workspace ? vwd.workspace.id : -1)
                                                 readonly property var ph: mh&&mh.x!==undefined&&mh.y!==undefined ? mh : null
                                                 property int monId: vwd&&vwd.monitor!==undefined ? vwd.monitor : -1
                                                 property var srcMon: root.findMonitorData(monId)
@@ -374,10 +392,8 @@ Item {
                                                 property real distR: Math.max(root.workspaceImplicitWidth-(initX+targetWindowWidth),0)
                                                 property real distT: Math.max(initY,0)
                                                 property real distB: Math.max(root.workspaceImplicitHeight-(initY+targetWindowHeight),0)
-                                                visible: wsId === wsCell.wsValue
                                                 windowData: vwd; toplevel: modelData
                                                 previewEnabled: root.previewsEnabled
-                                                forcePreviewActive: root.previewsEnabled && (addr===root.draggingAddress||addr===root.settlingAddress)
                                                 positionOverride: ph; scale: root.scale
                                                 monitorData: srcMon||root.monitorData; widgetMonitor: root.monitorData
                                                 xOffset: 0; yOffset: 0; centerIcons: root.centerIcons
@@ -445,10 +461,7 @@ Item {
                     delegate: WorkspaceOverviewWindow {
                         id: dragTile
                         required property var modelData
-                        readonly property string addr: {
-                            const ra = modelData&&modelData.HyprlandToplevel ? String(modelData.HyprlandToplevel.address||"") : ""
-                            return ra.startsWith("0x") ? ra.toLowerCase() : ("0x"+ra).toLowerCase()
-                        }
+                        readonly property string addr: root.normalizeToplevelAddress(modelData)
                         readonly property var mh: root.windowMoveHint(addr)
                         readonly property int wsId: mh&&mh.workspace!==undefined ? mh.workspace : (windowData&&windowData.workspace ? windowData.workspace.id : -1)
                         readonly property var ph: mh&&mh.x!==undefined&&mh.y!==undefined ? mh : null
@@ -472,7 +485,6 @@ Item {
                         windowData: root.hyprlandData&&root.hyprlandData.windowByAddress ? root.hyprlandData.windowByAddress[addr] : null
                         toplevel: modelData
                         previewEnabled: root.previewsEnabled
-                        forcePreviewActive: root.previewsEnabled && (drag.containsMouse||drag.pressed||Drag.active||settling)
                         positionOverride: ph
                         visible: wsId>root.workspaceGroup*root.workspacesShown && wsId<=(root.workspaceGroup+1)*root.workspacesShown
                         scale: root.scale

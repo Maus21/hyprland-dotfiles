@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+import argparse
+import csv
+from pathlib import Path
+import sys
+import time
+
+
+def counters(path):
+    return {key: int(value) for key, value in
+            (line.split() for line in path.read_text().splitlines())}
+
+
+def sample(group, seconds):
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(("elapsed_s", "memory_mib", "anon_mib", "cpu_percent_one_core"))
+    start = time.monotonic()
+    previous_time = previous_cpu = None
+
+    for index in range(seconds + 1):
+        now = time.monotonic()
+        if not counters(group / "cgroup.events")["populated"]:
+            raise ValueError(f"No processes in cgroup {group}")
+        memory = int((group / "memory.current").read_text())
+        anonymous = counters(group / "memory.stat")["anon"]
+        cpu = counters(group / "cpu.stat")["usage_usec"]
+        cpu_percent = ""
+        if previous_time is not None:
+            if cpu < previous_cpu:
+                raise ValueError(f"CPU counter reset during sampling in {group}")
+            cpu_percent = f"{(cpu - previous_cpu) / (now - previous_time) / 10_000:.3f}"
+        writer.writerow((f"{now - start:.3f}", f"{memory / 2**20:.2f}",
+                         f"{anonymous / 2**20:.2f}", cpu_percent))
+        sys.stdout.flush()
+        if index < seconds:
+            time.sleep(max(0, start + index + 1 - time.monotonic()))
+        previous_time, previous_cpu = now, cpu
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Sample Tide memory and CPU in a cgroup v2 unit.")
+    parser.add_argument("cgroup", type=Path, help="Absolute path under /sys/fs/cgroup")
+    parser.add_argument("--seconds", type=int, default=30)
+    args = parser.parse_args()
+    group = args.cgroup.resolve()
+    if not group.is_relative_to("/sys/fs/cgroup") or args.seconds < 1:
+        parser.error("Provide a cgroup v2 path and a positive duration.")
+    try:
+        sample(group, args.seconds)
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f"{error}\n")

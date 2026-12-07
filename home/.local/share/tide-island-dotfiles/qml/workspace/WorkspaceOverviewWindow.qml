@@ -20,7 +20,6 @@ Item {
     property bool hovered: false
     property bool pressed: false
     property bool draggingActive: false
-    property bool forcePreviewActive: false
     property var positionOverride: null
     property real visibilityOpacity: 1
     property real topLeftRadius: 18
@@ -78,7 +77,7 @@ Item {
         ? Quickshell.iconPath(iconThemeName, "image-missing")
         : ""
     readonly property real baseOpacity: !windowData ? 0 : (widgetMonitor && windowData.monitor === widgetMonitor.id ? 1 : 0.46)
-    readonly property bool previewActive: previewEnabled && !!toplevel && (forcePreviewActive || (visible && opacity > 0))
+    readonly property bool previewActive: previewEnabled && !!toplevel && visible && opacity > 0
 
     function resolveIconThemeName(rawName) {
         const name = String(rawName === undefined || rawName === null ? "" : rawName).trim();
@@ -148,11 +147,14 @@ Item {
         border.width: 1
         border.color: root.hovered ? "#77ffffff" : "#33ffffff"
 
-        ScreencopyView {
+        Loader {
             anchors.fill: parent
-            captureSource: root.previewActive ? root.toplevel : null
-            constraintSize: Qt.size(Math.max(1, Math.round(root.width)), Math.max(1, Math.round(root.height)))
-            live: root.previewActive
+            active: root.previewActive
+            sourceComponent: ScreencopyView {
+                captureSource: root.toplevel
+                constraintSize: Qt.size(Math.max(1, Math.round(root.width)), Math.max(1, Math.round(root.height)))
+                live: true
+            }
         }
 
         Rectangle {

@@ -26,9 +26,10 @@ Item {
         + ".jpg"
     readonly property string cacheRelativePath: "quickshell/dynamic_island/workspace-overview/" + cacheFileName
     readonly property string cachePath: cacheDir + "/" + cacheFileName
+    readonly property string cacheGeneration: Date.now().toString()
     readonly property string effectiveSource: cacheAvailable
-        ? (toFileUrl(cachePath) + "?v=" + cacheRevision)
-        : (normalizedSourcePath === "" ? "" : (toFileUrl(normalizedSourcePath) + "?v=source-" + sourceRevision))
+        ? (toFileUrl(cachePath) + "?v=" + cacheGeneration + "-" + cacheRevision)
+        : (normalizedSourcePath === "" ? "" : (toFileUrl(normalizedSourcePath) + "?v=source-" + cacheGeneration + "-" + sourceRevision))
 
     property bool cacheAvailable: false
     property int cacheRevision: 0

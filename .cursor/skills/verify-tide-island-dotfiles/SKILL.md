@@ -1,6 +1,6 @@
 ---
 name: verify-tide-island-dotfiles
-description: Verify the Tide Island desktop overlays in hyprland-dotfiles using Quickshell IPC and Hyprland. Drive a disposable desktop, capture screenshots and clipboard side effects, or run an offscreen clipboard check.
+description: Verify Tide Island desktop overlays in hyprland-dotfiles, run the offscreen clipboard check, or measure the running shell's memory and CPU.
 ---
 
 # Verify tide-island-dotfiles
@@ -105,6 +105,19 @@ Capture screenshots before and after an action, include the action text or comma
 
 Desktop logs and images go in the printed `/tmp/tide-island-proof.*` directory. The clipboard helper prints its own `/tmp/tide-clipboard-proof.*` directory containing screenshots, `actions.log`, the decoded fixture, and a checksum of the QML source. Capture clipboard data only from the disposable profile and use synthetic entries.
 
+To measure the installed Tide service, run from the dotfiles repository root.
+
+```bash
+evidence=$(mktemp -d /tmp/tide-memory-proof.XXXXXX)
+cgroup=$(systemctl --user show tide-island-dotfiles.service --property=ControlGroup --value)
+test -n "$cgroup" &&
+    .cursor/skills/verify-tide-island-dotfiles/sample-cgroup "/sys/fs/cgroup$cgroup" \
+        --seconds 30 > "$evidence/tide-resources.csv"
+printf '%s\n' "$evidence"
+```
+
+Use separate samples for a settled idle shell and repeated overview open and close. Keep the same displays, workspace contents, and playback state across comparisons. The sampler reports cgroup memory, including file cache and child processes, anonymous memory, and CPU as a percentage of one core.
+
 ## Cleanup
 
 Exit the private shell to stop its recorded Tide process, remove the scratch files, and close its private D-Bus. Stop any feature-specific fixture processes using their recorded PIDs. The disposable compositor can then be closed. The offscreen helper cleans up its scratch directory on exit. Check the printed evidence directory after cleanup.
@@ -113,3 +126,4 @@ Exit the private shell to stop its recorded Tide process, remove the scratch fil
 
 - `run-clipboard` launches the offscreen check and fails if search, keyboard selection, the decoded bytes, or the screenshots are wrong.
 - `ClipboardProof.qml` hosts the clipboard overlay and drives its keyboard entry points.
+- `sample-cgroup` reads the Tide service's cgroup v2 memory and CPU counters without interacting with the desktop.
