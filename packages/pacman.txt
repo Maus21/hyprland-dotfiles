@@ -18,6 +18,7 @@ fish
 git
 git-lfs
 github-cli
+grim
 hyprland
 hyprsunset
 imagemagick

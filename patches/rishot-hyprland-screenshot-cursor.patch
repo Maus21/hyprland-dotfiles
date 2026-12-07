@@ -1,0 +1,107 @@
+MIT License
+
+Copyright (c) 2026 Gakuseei
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+diff --git a/src/lib/grim-hyprland.sh b/src/lib/grim-hyprland.sh
+new file mode 100644
+index 0000000..e4fb76d
+--- /dev/null
++++ b/src/lib/grim-hyprland.sh
+@@ -0,0 +1,35 @@
++#!/bin/sh
++
++# Hyprland can include a software cursor in the frame even without grim -c.
++restore_cursor() {
++    hyprctl eval 'if rishot_restore_cursor then rishot_restore_cursor() end' >/dev/null
++}
++
++trap restore_cursor EXIT
++trap 'exit 129' HUP
++trap 'exit 130' INT
++trap 'exit 143' TERM
++
++reply=$(hyprctl eval '
++    if hl.get_config("cursor.invisible") then return end
++
++    local timer
++    local function restore()
++        hl.config({ cursor = { invisible = false } })
++        rishot_restore_cursor = nil
++        timer:set_enabled(false)
++    end
++
++    -- Restore visibility even if the screenshot process is killed.
++    timer = hl.timer(restore, { timeout = 4500, type = "oneshot" })
++    rishot_restore_cursor = restore
++    hl.config({ cursor = { invisible = true } })
++') || exit 1
++if [ "$reply" != ok ]; then
++    printf 'rishot: could not hide the cursor: %s\n' "$reply" >&2
++    exit 1
++fi
++
++# Hyprland checks cursor visibility on a 500 ms timer.
++sleep 0.55
++timeout --kill-after=0.5s 3s grim -l 1 "$1"
+diff --git a/src/shell.qml b/src/shell.qml
+index 60d7134..d80d435 100644
+--- a/src/shell.qml
++++ b/src/shell.qml
+@@ -197,8 +197,9 @@ ShellRoot {
+      * Capture backend. "screencopy" uses ScreencopyView, "image" shows a PNG that
+      * an external tool grabbed. KWin speaks none of the screencopy protocols
+      * ScreencopyView needs, so a detected Plasma session starts on "image"
+-     * (spectacle, see grabProc). Everywhere else starts on "screencopy" and falls
+-     * back to "image" when no frame ever arrives, which covers compositors whose
++     * (spectacle, see grabProc). Hyprland also starts on "image" so grim can grab
++     * the desktop while the cursor is hidden. Other sessions start on "screencopy"
++     * and fall back to "image" when no frame ever arrives, covering compositors whose
+      * screencopy hands back an empty surface and any KWin session that detection
+      * missed up front. kwinProbe can also flip it to "image" mid-startup the moment
+      * the bus confirms KWin. RISHOT_CAPTURE forces a backend; the value is mutable
+@@ -210,7 +211,7 @@ ShellRoot {
+         var ov = Quickshell.env("RISHOT_CAPTURE");
+         if (ov === "image" || ov === "spectacle") return "image";
+         if (ov === "screencopy") return "screencopy";
+-        return onKde ? "image" : "screencopy";
++        return (onKde || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) ? "image" : "screencopy";
+     }
+     property bool fellBack: false
+     /** Desktop bounds taken at grab time; the full-desktop PNG starts at their top-left. */
+@@ -818,11 +819,14 @@ ShellRoot {
+                 "have() { command -v \"$1\" >/dev/null 2>&1; }; "
+                 + "have spectacle || have grim || exit 127; "
+                 + "shot_spectacle() { have spectacle && spectacle -bnf -o \"$1\" && [ -s \"$1\" ]; }; "
+-                + "shot_grim() { have grim && grim \"$1\" && [ -s \"$1\" ]; }; "
+-                + "if [ \"$2\" = kde ]; then shot_spectacle \"$1\" || shot_grim \"$1\"; "
+-                + "else shot_grim \"$1\" || shot_spectacle \"$1\"; fi "
++                + "shot_grim() { have grim || return 1; "
++                + "if [ -n \"${HYPRLAND_INSTANCE_SIGNATURE:-}\" ]; then sh \"$2\" \"$1\"; "
++                + "else grim \"$1\"; fi && [ -s \"$1\" ]; }; "
++                + "if [ \"$2\" = kde ]; then shot_spectacle \"$1\" || shot_grim \"$1\" \"$3\"; "
++                + "else shot_grim \"$1\" \"$3\" || shot_spectacle \"$1\"; fi "
+                 + "&& od -An -tu1 -j16 -N4 \"$1\"";
+-            command = ["sh", "-c", inner, "_", root.frozenPng, root.onKde ? "kde" : "other"];
++            var grimHelper = Qt.resolvedUrl("lib/grim-hyprland.sh").toString().substring(7);
++            command = ["sh", "-c", inner, "_", root.frozenPng, root.onKde ? "kde" : "other", grimHelper];
+             running = true;
+         }
+         onExited: (code) => {

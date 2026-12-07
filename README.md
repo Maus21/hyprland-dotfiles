@@ -37,9 +37,10 @@ git lfs pull
 The normal install may ask for sudo while installing repository/AUR packages.
 Existing unmanaged files are moved under
 `~/.dotfiles-backups/YYYYMMDD-HHMMSS/`; nothing is silently overwritten.
-The installer also clones rishot into `~/.local/share/rishot`, links its
-launcher and desktop metadata, and verifies the commands required by Tide
-Island and the `Super+Shift+S` screenshot workflow before reporting success.
+For a fresh rishot installation, the installer clones a pinned upstream revision
+into `~/.local/share/rishot` and applies the Hyprland cursor fix. It preserves
+existing rishot checkouts, links the launcher and desktop metadata, and verifies
+the commands required by Tide Island and the `Super+Shift+S` screenshot workflow.
 
 Start Hyprland once, then generate the local display profile:
 

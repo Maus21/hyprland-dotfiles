@@ -59,7 +59,7 @@ rg -qF 'function setWallpaper(wallpaperPath)' \
 rg -qF 'call overview setWallpaper "$WALLPAPER"' \
   "$test_home/.local/bin/hypr-theme-switcher"
 rg -qx 'helium-browser-bin' "$repo_root/packages/pacman.txt"
-! rg -qx 'grim' "$repo_root/packages/pacman.txt"
+rg -qx 'grim' "$repo_root/packages/pacman.txt"
 ! rg -qx 'hyprshot' "$repo_root/packages/pacman.txt"
 ! rg -qx 'satty' "$repo_root/packages/pacman.txt"
 ! rg -qx 'slurp' "$repo_root/packages/pacman.txt"
@@ -95,7 +95,8 @@ chmod +x "$fake_bin/pacman"
 package_dry_home="$(mktemp -d)"
 package_dry_output="$(PATH="$fake_bin:$PATH" DOTFILES_TARGET_HOME="$package_dry_home" \
   "$repo_root/install.sh" --dry-run --skip-services)"
-rg -q 'git clone --depth 1 https://github.com/Gakuseei/rishot.git' <<<"$package_dry_output"
+rg -q 'git clone --depth 1 --revision=[0-9a-f]{40} https://github.com/Gakuseei/rishot.git' <<<"$package_dry_output"
+rg -q 'git -C .* apply .*patches/rishot-hyprland-screenshot-cursor\.patch' <<<"$package_dry_output"
 rg -q '^\+ yay .*tide-island' <<<"$package_dry_output"
 ! rg -q '^\+ yay .*pipewire-alsa' <<<"$package_dry_output"
 ! rg -q '^\+ yay .*github-cli.*tide-island' <<<"$package_dry_output"

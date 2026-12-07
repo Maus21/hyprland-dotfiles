@@ -119,7 +119,7 @@ verify_required_commands() {
   )
 
   if ! $skip_rishot; then
-    required_commands+=(rishot)
+    required_commands+=(grim rishot)
   fi
 
   for command_name in "${required_commands[@]}"; do
@@ -172,19 +172,29 @@ link_home() {
   done < <(find "$repo_root/home" \( -type f -o -type l \) -print0)
 }
 
-install_rishot() {
+install_rishot() (
   local rishot_root="$target_home/.local/share/rishot"
   local rishot_repo="https://github.com/Gakuseei/rishot.git"
-  local link_path link_target relative
+  local rishot_revision="f210e1722c2b8b0cbecc25d6b0322c7aa1002625"
+  local rishot_patch="$repo_root/patches/rishot-hyprland-screenshot-cursor.patch"
+  local staging_checkout link_path link_target relative
 
   if [ -d "$rishot_root/.git" ]; then
     printf 'Preserving existing rishot checkout: %s\n' "$rishot_root"
   else
-    if [ -e "$rishot_root" ] || [ -L "$rishot_root" ]; then
+    say_run mkdir -p "$(dirname "$rishot_root")"
+    if $dry_run; then
+      staging_checkout="$rishot_root.install.XXXXXX"
+    else
+      staging_checkout="$(mktemp -d "$rishot_root.install.XXXXXX")"
+      trap 'rm -rf -- "$staging_checkout"' EXIT
+    fi
+    say_run git clone --depth 1 --revision="$rishot_revision" "$rishot_repo" "$staging_checkout"
+    say_run git -C "$staging_checkout" apply "$rishot_patch"
+    if [ ! -d "$rishot_root/.git" ]; then
       backup_destination "$rishot_root" ".local/share/rishot"
     fi
-    say_run mkdir -p "$(dirname "$rishot_root")"
-    say_run git clone --depth 1 "$rishot_repo" "$rishot_root"
+    say_run mv -T -- "$staging_checkout" "$rishot_root"
   fi
 
   while IFS='|' read -r link_path link_target; do
@@ -200,7 +210,7 @@ $target_home/.local/bin/rishot|$rishot_root/bin/rishot
 $target_home/.local/share/applications/rishot.desktop|$rishot_root/rishot.desktop
 $target_home/.local/share/icons/hicolor/scalable/apps/rishot.svg|$rishot_root/packaging/rishot.svg
 EOF
-}
+)
 
 render_templates() {
   local tide_config="$target_home/.config/tide-island/userconfig.json"
