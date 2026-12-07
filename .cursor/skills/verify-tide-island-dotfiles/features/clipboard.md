@@ -8,6 +8,7 @@ Search recent clipboard history and put an older text or image entry back on the
 - `clipboard-search` filters item previews and shows an empty result for a missing match.
 - `clipboard-copy` restores an entry and dismisses the overlay.
 - `clipboard-remove` removes one entry with its × button or Shift+Delete.
+- `clipboard-remove-all` clears the full history after confirmation.
 - `clipboard-scroll` shows a side pill when history exceeds the list height.
 - `clipboard-dismiss` closes the overlay without changing the selection.
 
@@ -24,6 +25,7 @@ Search recent clipboard history and put an older text or image entry back on the
 - Type `zz-tide-missing-zz` and confirm `No matches`. Replace the query with `Tide proof`, select alpha using the arrow keys, and capture the selection. Press Enter. Require `wl-paste --no-newline` to return `Tide proof alpha` and confirm the overlay closes. Reopen and click the beta row. Check the clipboard the same way.
 - Copy a synthetic PNG with `wl-copy --type image/png < "$HOME/wallpapers/Tide Blue.png"` after creating the fixture per [Wallpaper picker](wallpaper-picker.md). Wait for the image row, copy a different text item, then select the image from history. Compare `wl-paste --type image/png --no-newline` against the original PNG with `cmp`.
 - Search for the disposable text fixtures. Click × on one row and press Shift+Delete on the other. Confirm the filter shows `No matches`, both entries are absent from the disposable `cliphist list`, and the current selection still pastes the same bytes.
+- With a filter that hides some fixtures, choose **Remove all**. Confirm **Cancel** leaves the list intact. Choose **Remove all** again and confirm. Require `Clipboard history is empty`, an empty history database, and the same bytes from `wl-paste --no-newline` as before the clear.
 - Reopen and press Escape. Confirm the overlay closes and the last selection remains on the clipboard. Repeat opening and closing with the same IPC action or installed shortcut.
 - In a socket-restricted sandbox, run `.cursor/skills/verify-tide-island-dotfiles/run-clipboard`. Inspect the reported evidence directory after the script exits.
 

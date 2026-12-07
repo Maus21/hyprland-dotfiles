@@ -42,17 +42,29 @@ if grep -Fq 'sensitive fixture' "$evidence/seeded-history.txt"; then
     exit 1
 fi
 
-QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-    timeout 10s qs --no-color -p "$scratch/ClipboardProof.qml" 2>&1 | tee "$evidence/actions.log"
+run_proof() {
+    TIDE_PROOF_ACTION="$1" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        timeout 10s qs --no-color -p "$scratch/ClipboardProof.qml" 2>&1 | tee "$evidence/$1.log"
+}
+
+run_proof actions
 grep -Fq 'PASS: Clipboard closed after copying the filtered entry.' "$evidence/actions.log"
-cmp <(printf 'two <b>kept</b>\n\n') "$evidence/copied.txt"
-test "$(wc -l < "$evidence/copy-calls.txt")" = 1
 cliphist list > "$evidence/history-after.txt"
 grep -Fq 'one unrelated' "$evidence/history-after.txt"
 if grep -Fq 'remove fixture' "$evidence/history-after.txt"; then
     printf 'Removed clipboard entries are still in the history database.\n' >&2
     exit 1
 fi
-for image in clipboard-history clipboard-scrolled clipboard-no-match clipboard-selected; do
+
+run_proof remove-all
+grep -Fq 'PASS: Remove all clears the history' "$evidence/remove-all.log"
+if [[ -f "$XDG_CACHE_HOME/cliphist/db" ]]; then
+    cliphist list > "$evidence/history-after-remove-all.txt"
+    test ! -s "$evidence/history-after-remove-all.txt"
+fi
+cmp <(printf 'two <b>kept</b>\n\n') "$evidence/copied.txt"
+test "$(wc -l < "$evidence/copy-calls.txt")" = 1
+for image in clipboard-history clipboard-scrolled clipboard-no-match clipboard-selected \
+        clipboard-remove-all-confirmation clipboard-removed-all; do
     test -s "$evidence/$image.png"
 done

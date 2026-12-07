@@ -21,6 +21,8 @@ FocusScope {
     property color selectedTextColor: "#12151e"
     property var entries: []
     property string errorMessage: ""
+    property bool confirmingRemoval: false
+    readonly property bool busy: listProcess.running || restoreProcess.running || removeProcess.running || removeAllProcess.running
     readonly property var filteredEntries: {
         const query = searchField.text.trim().toLowerCase();
         return query === "" ? entries : entries.filter(entry => entry.preview.toLowerCase().includes(query));
@@ -28,7 +30,12 @@ FocusScope {
 
     anchors.fill: parent
     focus: true
-    Keys.onEscapePressed: root.closeRequested()
+    Keys.onEscapePressed: {
+        if (root.confirmingRemoval)
+            root.confirmingRemoval = false;
+        else
+            root.closeRequested();
+    }
 
     function moveSelection(offset) {
         if (history.count === 0)
@@ -38,7 +45,7 @@ FocusScope {
     }
 
     function restoreEntry(entry) {
-        if (!entry || restoreProcess.running || removeProcess.running)
+        if (!entry || busy || confirmingRemoval)
             return;
         errorMessage = "";
         restoreProcess.command = [
@@ -49,7 +56,7 @@ FocusScope {
     }
 
     function removeEntry(entry) {
-        if (!entry || restoreProcess.running || removeProcess.running)
+        if (!entry || busy || confirmingRemoval)
             return;
 
         errorMessage = "";
@@ -88,8 +95,9 @@ FocusScope {
 
             Text {
                 Layout.fillWidth: true
-                text: "Clipboard"
+                text: root.confirmingRemoval ? "Remove all clipboard history?" : "Clipboard"
                 color: root.textPrimary
+                elide: Text.ElideRight
                 font.family: root.textFontFamily
                 font.pixelSize: 17
                 font.weight: Font.DemiBold
@@ -97,9 +105,60 @@ FocusScope {
 
             Text {
                 text: "Enter to copy · Shift+Delete to remove"
+                visible: !root.confirmingRemoval
+                Layout.maximumWidth: root.width * 0.5
+                elide: Text.ElideRight
                 color: root.textSecondary
                 font.family: root.textFontFamily
                 font.pixelSize: 12
+            }
+
+            Repeater {
+                model: ["Cancel", "Remove all"]
+
+                delegate: Button {
+                    id: button
+                    required property int index
+                    required property string modelData
+                    readonly property bool cancels: index === 0
+                    objectName: cancels ? "cancelClipboardRemoval" : "removeAllClipboardEntries"
+                    text: modelData
+                    visible: !cancels || root.confirmingRemoval
+                    highlighted: !cancels && root.confirmingRemoval
+                    enabled: cancels || (root.entries.length > 0 && !root.busy)
+                    focusPolicy: Qt.TabFocus
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 5
+                    bottomPadding: 5
+
+                    contentItem: Text {
+                        text: button.text
+                        color: button.highlighted ? root.selectedTextColor : root.textPrimary
+                        font.family: root.textFontFamily
+                        font.pixelSize: 12
+                        opacity: button.enabled ? 1 : 0.45
+                    }
+
+                    background: Rectangle {
+                        radius: 7
+                        color: button.highlighted ? root.accentColor : (button.hovered ? root.moduleHover : root.moduleColor)
+                        border.width: button.activeFocus ? 1 : 0
+                        border.color: root.accentColor
+                    }
+
+                    onClicked: {
+                        if (root.confirmingRemoval) {
+                            root.confirmingRemoval = false;
+                            if (!cancels)
+                                removeAllProcess.running = true;
+                            searchField.forceActiveFocus();
+                        } else {
+                            root.errorMessage = "";
+                            root.confirmingRemoval = true;
+                        }
+                    }
+                }
             }
         }
 
@@ -278,6 +337,21 @@ FocusScope {
             color: root.textPrimary
             font.family: root.textFontFamily
             font.pixelSize: 14
+        }
+    }
+
+    Process {
+        id: removeAllProcess
+        command: ["cliphist", "wipe"]
+        onExited: exitCode => {
+            if (exitCode !== 0) {
+                root.errorMessage = "Could not remove clipboard history.";
+                return;
+            }
+
+            root.entries = [];
+            searchField.clear();
+            listProcess.running = true;
         }
     }
 

@@ -7,6 +7,7 @@ Scope {
     property int step: 0
     property bool closed: false
     readonly property string evidence: Quickshell.env("TIDE_PROOF_EVIDENCE")
+    readonly property bool removeAll: Quickshell.env("TIDE_PROOF_ACTION") === "remove-all"
 
     function displaysText(item, text) {
         return findItem(item, child => child.visible && child.text === text) !== null;
@@ -32,6 +33,10 @@ Scope {
             input.keyClickChar(character, Qt.NoModifier, -1);
     }
 
+    function click(item) {
+        input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1);
+    }
+
     Window {
         id: window
         visible: true
@@ -52,7 +57,7 @@ Scope {
     Timer {
         interval: 50
         repeat: true
-        running: true
+        running: !proof.removeAll
         onTriggered: {
             const content = window.contentItem;
             const history = proof.findItem(content, item => item.objectName === "clipboardHistory");
@@ -88,7 +93,7 @@ Scope {
                 if (!remove || !remove.visible || pill.visible)
                     return;
                 console.log("Click the remove button on the mouse fixture.");
-                input.mouseClick(remove, remove.width / 2, remove.height / 2, Qt.LeftButton, Qt.NoModifier, -1);
+                proof.click(remove);
                 break;
             }
             case 4:
@@ -122,6 +127,54 @@ Scope {
                 if (!proof.closed)
                     return;
                 console.log("PASS: Clipboard closed after copying the filtered entry.");
+                Qt.quit();
+                break;
+            }
+            proof.step++;
+        }
+    }
+
+    Timer {
+        interval: 50
+        repeat: true
+        running: proof.removeAll
+        onTriggered: {
+            const content = window.contentItem;
+            const removeAll = proof.findItem(content, item => item.objectName === "removeAllClipboardEntries");
+            const cancel = proof.findItem(content, item => item.objectName === "cancelClipboardRemoval");
+            switch (proof.step) {
+            case 0:
+                if (!window.active || !removeAll || !removeAll.enabled)
+                    return;
+                proof.typeText("two");
+                break;
+            case 1:
+                if (!proof.displaysText(content, "two latest") || proof.displaysText(content, "one unrelated"))
+                    return;
+                proof.click(removeAll);
+                break;
+            case 2:
+                if (!cancel.visible || !proof.displaysText(content, "Remove all clipboard history?"))
+                    return;
+                proof.capture("clipboard-remove-all-confirmation");
+                proof.click(cancel);
+                break;
+            case 3:
+                if (cancel.visible || !proof.displaysText(content, "two latest"))
+                    return;
+                console.log("Cancel leaves the filtered history intact.");
+                proof.click(removeAll);
+                break;
+            case 4:
+                if (!cancel.visible)
+                    return;
+                proof.click(removeAll);
+                break;
+            case 5:
+                if (!proof.displaysText(content, "Clipboard history is empty") || removeAll.enabled)
+                    return;
+                proof.capture("clipboard-removed-all");
+                console.log("PASS: Remove all clears the history and leaves the overlay open.");
                 Qt.quit();
                 break;
             }
