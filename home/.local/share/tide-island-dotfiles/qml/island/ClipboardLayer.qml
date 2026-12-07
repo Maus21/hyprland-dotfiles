@@ -1,4 +1,7 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell.Io
 
@@ -35,7 +38,7 @@ FocusScope {
     }
 
     function restoreEntry(entry) {
-        if (!entry || restoreProcess.running)
+        if (!entry || restoreProcess.running || removeProcess.running)
             return;
         errorMessage = "";
         restoreProcess.command = [
@@ -43,6 +46,28 @@ FocusScope {
             "tide-clipboard", entry.entryId
         ];
         restoreProcess.running = true;
+    }
+
+    function removeEntry(entry) {
+        if (!entry || restoreProcess.running || removeProcess.running)
+            return;
+
+        errorMessage = "";
+        removeProcess.entryId = entry.entryId;
+        removeProcess.running = true;
+    }
+
+    function forgetEntry(entryId) {
+        const index = history.currentIndex;
+        const selected = filteredEntries[index];
+        entries = entries.filter(entry => entry.entryId !== entryId);
+
+        const retainedIndex = selected
+            ? filteredEntries.findIndex(entry => entry.entryId === selected.entryId)
+            : -1;
+        history.currentIndex = retainedIndex >= 0 ? retainedIndex : Math.min(index, filteredEntries.length - 1);
+        if (history.currentIndex >= 0)
+            history.positionViewAtIndex(history.currentIndex, ListView.Contain);
     }
 
     Rectangle {
@@ -71,7 +96,7 @@ FocusScope {
             }
 
             Text {
-                text: "Enter to copy"
+                text: "Enter to copy · Shift+Delete to remove"
                 color: root.textSecondary
                 font.family: root.textFontFamily
                 font.pixelSize: 12
@@ -115,45 +140,123 @@ FocusScope {
                 Keys.onDownPressed: root.moveSelection(1)
                 Keys.onReturnPressed: root.restoreEntry(root.filteredEntries[history.currentIndex])
                 Keys.onEnterPressed: root.restoreEntry(root.filteredEntries[history.currentIndex])
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Delete && event.modifiers === Qt.ShiftModifier) {
+                        root.removeEntry(root.filteredEntries[history.currentIndex]);
+                        event.accepted = true;
+                    }
+                }
             }
         }
 
         ListView {
             id: history
+            objectName: "clipboardHistory"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             spacing: 6
+            boundsBehavior: Flickable.StopAtBounds
             model: root.filteredEntries
             onModelChanged: currentIndex = 0
 
+            ScrollBar.vertical: ScrollBar {
+                id: historyScrollBar
+                objectName: "clipboardScrollPill"
+
+                policy: ScrollBar.AsNeeded
+                active: true
+                focusPolicy: Qt.NoFocus
+                visible: history.contentHeight > history.height
+                width: 8
+                minimumSize: Math.min(1, 30 / Math.max(1, height))
+
+                background: Rectangle {
+                    implicitWidth: 4
+                    radius: 2
+                    color: root.borderColor
+                    opacity: 0.7
+                }
+
+                contentItem: Rectangle {
+                    implicitWidth: 6
+                    radius: 3
+                    color: root.accentColor
+                    opacity: historyScrollBar.pressed || historyScrollBar.hovered ? 1 : 0.82
+
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                }
+            }
+
             delegate: Rectangle {
+                id: row
+
                 required property var modelData
-                width: history.width
+                readonly property bool selected: ListView.isCurrentItem
+                width: history.width - (historyScrollBar.visible ? 14 : 0)
                 height: 38
                 radius: 10
-                color: ListView.isCurrentItem ? root.accentColor
+                color: selected ? root.accentColor
                     : rowMouse.containsMouse ? root.moduleHover : "transparent"
 
                 Text {
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: removeButton.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
                     anchors.leftMargin: 12
-                    anchors.rightMargin: 12
+                    anchors.rightMargin: 6
                     verticalAlignment: Text.AlignVCenter
-                    text: parent.modelData.preview
+                    text: row.modelData.preview
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    color: parent.ListView.isCurrentItem ? root.selectedTextColor : root.textPrimary
+                    color: row.selected ? root.selectedTextColor : root.textPrimary
                     font.family: root.textFontFamily
                     font.pixelSize: 14
                 }
 
                 MouseArea {
                     id: rowMouse
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: removeButton.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.restoreEntry(parent.modelData)
+                    onClicked: root.restoreEntry(row.modelData)
+                }
+
+                Rectangle {
+                    id: removeButton
+                    objectName: "removeClipboardEntry"
+
+                    anchors.right: parent.right
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 30
+                    height: 30
+                    radius: 8
+                    color: removeMouse.containsMouse ? root.moduleColor : "transparent"
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Remove from clipboard history"
+                    Accessible.onPressAction: root.removeEntry(row.modelData)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "×"
+                        color: removeMouse.containsMouse ? root.textPrimary
+                            : (row.selected ? root.selectedTextColor : root.textSecondary)
+                        font.pixelSize: 20
+                    }
+
+                    MouseArea {
+                        id: removeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.removeEntry(row.modelData)
+                    }
                 }
             }
 
@@ -175,6 +278,22 @@ FocusScope {
             color: root.textPrimary
             font.family: root.textFontFamily
             font.pixelSize: 14
+        }
+    }
+
+    Process {
+        id: removeProcess
+
+        property string entryId: ""
+        command: [
+            "bash", "-o", "pipefail", "-c", 'printf "%s\\n" "$1" | cliphist delete',
+            "tide-clipboard", entryId
+        ]
+        onExited: exitCode => {
+            if (exitCode === 0)
+                root.forgetEntry(entryId);
+            else
+                root.errorMessage = "Could not remove this item.";
         }
     }
 
