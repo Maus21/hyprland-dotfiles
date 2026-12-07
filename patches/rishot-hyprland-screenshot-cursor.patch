@@ -62,46 +62,181 @@ index 0000000..e4fb76d
 +sleep 0.55
 +timeout --kill-after=0.5s 3s grim -l 1 "$1"
 diff --git a/src/shell.qml b/src/shell.qml
-index 60d7134..d80d435 100644
+index 60d7134..c5f0c63 100644
 --- a/src/shell.qml
 +++ b/src/shell.qml
-@@ -197,8 +197,9 @@ ShellRoot {
+@@ -192,25 +192,23 @@ ShellRoot {
+      */
+     property bool dbusKwin: false
+     readonly property bool onKde: envKde || dbusKwin
++    readonly property bool onHyprland: (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "") !== ""
+
+     /**
       * Capture backend. "screencopy" uses ScreencopyView, "image" shows a PNG that
       * an external tool grabbed. KWin speaks none of the screencopy protocols
       * ScreencopyView needs, so a detected Plasma session starts on "image"
 -     * (spectacle, see grabProc). Everywhere else starts on "screencopy" and falls
 -     * back to "image" when no frame ever arrives, which covers compositors whose
-+     * (spectacle, see grabProc). Hyprland also starts on "image" so grim can grab
-+     * the desktop while the cursor is hidden. Other sessions start on "screencopy"
-+     * and fall back to "image" when no frame ever arrives, covering compositors whose
-      * screencopy hands back an empty surface and any KWin session that detection
-      * missed up front. kwinProbe can also flip it to "image" mid-startup the moment
-      * the bus confirms KWin. RISHOT_CAPTURE forces a backend; the value is mutable
-@@ -210,7 +211,7 @@ ShellRoot {
+-     * screencopy hands back an empty surface and any KWin session that detection
+-     * missed up front. kwinProbe can also flip it to "image" mid-startup the moment
+-     * the bus confirms KWin. RISHOT_CAPTURE forces a backend; the value is mutable
+-     * so both fallbacks can switch it at runtime. Forcing "image" grabs before any
+-     * overlay maps, so focus never leaves the app underneath and its tooltips,
+-     * hover states and open menus stay in the shot on every compositor.
++     * (spectacle, see grabProc). On Hyprland the transparent overlay sets a
++     * blank Wayland cursor before grim grabs the desktop. Other sessions
++     * start on "screencopy" and fall back to "image" when no frame arrives.
++     * RISHOT_CAPTURE can override the initial choice, and the KWin probe
++     * can still switch an active screencopy session to the image backend.
+      */
+     property string captureBackend: {
          var ov = Quickshell.env("RISHOT_CAPTURE");
          if (ov === "image" || ov === "spectacle") return "image";
          if (ov === "screencopy") return "screencopy";
 -        return onKde ? "image" : "screencopy";
-+        return (onKde || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) ? "image" : "screencopy";
++        return (onKde || onHyprland) ? "image" : "screencopy";
      }
      property bool fellBack: false
      /** Desktop bounds taken at grab time; the full-desktop PNG starts at their top-left. */
-@@ -818,11 +819,14 @@ ShellRoot {
+@@ -226,6 +224,7 @@ ShellRoot {
+     }
+     readonly property string frozenPng: tmpDir + "/rishot-frozen.png"
+     property string frozenSource: ""
++    readonly property bool preparingHyprlandCapture: onHyprland && captureBackend === "image" && frozenSource === ""
+
+     /** Absolute path to the bundled torii icon, passed to notify-send -i. */
+     readonly property string iconPath: {
+@@ -800,29 +799,33 @@ ShellRoot {
+     }
+
+     /**
+-     * Whole-desktop grab for the "image" backend. KWin authorises spectacle for its
+-     * screenshot interface while wlroots needs grim, and a session can be misread
+-     * (atomic spins launch the shell with a stripped environment), so this tries
+-     * both tools and lets only the order follow onKde. Background and no-notify keep
+-     * spectacle quiet and both leave the cursor out. The overlays stay unmapped
+-     * until frozenSource is set, so neither tool catches rishot's own surface. Exit
+-     * 127 means neither grab tool is installed.
++     * Prefer Spectacle on KWin and grim elsewhere, with the other tool as a
++     * fallback. On Hyprland the overlay stays transparent during the grab.
++     * Exit 127 means neither capture tool is installed.
+      */
+     Process {
+         id: grabProc
+         stdout: StdioCollector { id: grabOut }
+-        function start() {
++        property bool started: false
++
++        function start(useCursorTimer) {
++            if (started) return;
++            started = true;
+             root.desktopBounds = Coords.screensBounds(Quickshell.screens);
+             root.frozenWidth = 0;
++            var grimGrab = useCursorTimer ? "sh \"$2\" \"$1\"" :
++                root.onHyprland ? "timeout --kill-after=0.5s 3s grim -l 0 \"$1\"" : "grim \"$1\"";
+             var inner =
                  "have() { command -v \"$1\" >/dev/null 2>&1; }; "
                  + "have spectacle || have grim || exit 127; "
                  + "shot_spectacle() { have spectacle && spectacle -bnf -o \"$1\" && [ -s \"$1\" ]; }; "
 -                + "shot_grim() { have grim && grim \"$1\" && [ -s \"$1\" ]; }; "
 -                + "if [ \"$2\" = kde ]; then shot_spectacle \"$1\" || shot_grim \"$1\"; "
 -                + "else shot_grim \"$1\" || shot_spectacle \"$1\"; fi "
-+                + "shot_grim() { have grim || return 1; "
-+                + "if [ -n \"${HYPRLAND_INSTANCE_SIGNATURE:-}\" ]; then sh \"$2\" \"$1\"; "
-+                + "else grim \"$1\"; fi && [ -s \"$1\" ]; }; "
++                + "shot_grim() { have grim && " + grimGrab + " && [ -s \"$1\" ]; }; "
 +                + "if [ \"$2\" = kde ]; then shot_spectacle \"$1\" || shot_grim \"$1\" \"$3\"; "
 +                + "else shot_grim \"$1\" \"$3\" || shot_spectacle \"$1\"; fi "
                  + "&& od -An -tu1 -j16 -N4 \"$1\"";
 -            command = ["sh", "-c", inner, "_", root.frozenPng, root.onKde ? "kde" : "other"];
 +            var grimHelper = Qt.resolvedUrl("lib/grim-hyprland.sh").toString().substring(7);
-+            command = ["sh", "-c", inner, "_", root.frozenPng, root.onKde ? "kde" : "other", grimHelper];
++            command = ["sh", "-c", inner, "_", root.frozenPng,
++                root.onKde && !root.onHyprland ? "kde" : "other", grimHelper];
              running = true;
          }
          onExited: (code) => {
+@@ -867,15 +870,16 @@ ShellRoot {
+             if (needGrab) {
+                 root.fellBack = true;
+                 root.captureBackend = "image";
+-                grabProc.start();
++                if (!root.onHyprland) grabProc.start();
+             }
+         }
+     }
+
+     Component.onCompleted: {
+         windowProvider.refresh();
+-        if (root.captureBackend === "image") grabProc.start();
+-        else kwinProbe.running = true;
++        if (root.captureBackend === "image") {
++            if (!root.onHyprland) grabProc.start();
++        } else kwinProbe.running = true;
+     }
+
+     /**
+@@ -891,6 +895,13 @@ ShellRoot {
+      */
+     property bool framePainted: false
+
++    // A pointer grab can prevent the overlay from getting a Wayland enter event.
++    Timer {
++        interval: 250
++        running: root.preparingHyprlandCapture && !grabProc.started
++        onTriggered: grabProc.start(true)
++    }
++
+     Timer {
+         interval: 15000
+         running: true
+@@ -1001,16 +1012,32 @@ ShellRoot {
+             id: win
+             required property var modelData
+             screen: modelData
+-            visible: !root.dialogMode
+-                && (root.captureBackend !== "image" || root.frozenSource !== "")
++            visible: !root.dialogMode && (root.captureBackend !== "image"
++                || root.preparingHyprlandCapture || root.frozenSource !== "")
+
+             anchors { top: true; left: true; right: true; bottom: true }
+             color: "transparent"
+             exclusionMode: ExclusionMode.Ignore
+             WlrLayershell.layer: WlrLayer.Overlay
+-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
++            WlrLayershell.keyboardFocus: root.preparingHyprlandCapture
++                ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+             WlrLayershell.namespace: "rishot"
+
++            Item {
++                anchors.fill: parent
++                visible: root.preparingHyprlandCapture
++
++                HoverHandler {
++                    enabled: root.preparingHyprlandCapture
++                    cursorShape: Qt.BlankCursor
++                    onHoveredChanged: {
++                        if (hovered) Qt.callLater(() => {
++                            if (root.preparingHyprlandCapture) grabProc.start();
++                        });
++                    }
++                }
++            }
++
+             readonly property string scrName: win.modelData.name
+             readonly property bool showToolbar: root.toolbarFor(win).visible
+
+@@ -1022,6 +1049,7 @@ ShellRoot {
+             FocusScope {
+                 id: keyScope
+                 anchors.fill: parent
++                visible: !root.preparingHyprlandCapture
+                 focus: true
+
+                 /**
+@@ -1131,7 +1159,8 @@ ShellRoot {
+                         if (root.captureBackend === "screencopy" && !root.fellBack) {
+                             root.fellBack = true;
+                             console.warn("rishot: no screencopy frame, falling back to an external grab");
+-                            grabProc.start();
++                            if (root.onHyprland) root.captureBackend = "image";
++                            else grabProc.start();
+                             return;
+                         }
+                         root.captureFails += 1;
