@@ -108,6 +108,7 @@ Item {
     property string bluetoothError: ""
     property string bluetoothPairAndConnectPath: ""
     property string bluetoothPendingSecretValue: ""
+    property string bluetoothSelectedDevicePath: ""
     property var bluetoothFallbackBatteryLevels: ({})
     property var bluetoothBatteryScanPending: ({})
     readonly property var wifiController: WifiController
@@ -168,6 +169,12 @@ Item {
     readonly property bool bluetoothAvailable: !!bluetoothAdapter
     readonly property var bluetoothAdapter: Bluetooth.defaultAdapter
     readonly property var bluetoothDeviceValues: bluetoothAdapter ? bluetoothAdapter.devices.values : []
+    readonly property var bluetoothConnectedDevices: bluetoothEnabled
+        ? bluetoothDeviceValues.filter(device => device && device.connected)
+        : []
+    readonly property int bluetoothSelectedDeviceIndex: Math.max(0,
+        bluetoothConnectedDevices.findIndex(device => device.dbusPath === bluetoothSelectedDevicePath))
+    readonly property var bluetoothSelectedDevice: bluetoothConnectedDevices[bluetoothSelectedDeviceIndex] || null
     readonly property bool wifiSupported: wifiControllerReady ? !!wifiController.supported : false
     readonly property bool wifiReadOnly: wifiControllerReady ? !!wifiController.readOnly : true
     readonly property bool wifiAvailable: wifiControllerReady ? !!wifiController.available : false
@@ -219,16 +226,9 @@ Item {
     readonly property string networkCardStatusText: networkCardUsesEthernet
         ? (networkStatus.ethernetConnected ? networkStatus.statusText : "Disconnected")
         : wifiStatusText
-    readonly property string bluetoothStatusText: buildBluetoothStatusText()
-    readonly property int bluetoothStatusBatteryPercent: {
-        const devices = bluetoothDeviceValues || [];
-        for (let index = 0; index < devices.length; index++) {
-            const device = devices[index];
-            if (device && device.connected)
-                return bluetoothBatteryPercent(device);
-        }
-        return -1;
-    }
+    readonly property string bluetoothStatusText: bluetoothSelectedDevice
+        ? bluetoothDeviceName(bluetoothSelectedDevice) : buildBluetoothIdleStatusText()
+    readonly property int bluetoothStatusBatteryPercent: bluetoothBatteryPercent(bluetoothSelectedDevice)
     readonly property string bluetoothAvailabilityMessage: bluetoothAvailable ? "" : "No Bluetooth adapter is available."
     readonly property string batteryModeStatusText: buildBatteryModeStatusText()
     readonly property bool tlpControlsEnabled: trimString(userConfig.tlpPermissionMode) !== "skip"
@@ -818,6 +818,7 @@ Item {
         if (stateLabel.length > 0) parts.push(stateLabel);
         const batteryPercent = bluetoothBatteryPercent(device);
         if (batteryPercent >= 0) parts.push(batteryPercent + "%");
+        else if (device && device.connected) parts.push("Battery unavailable");
         return parts.join(" • ");
     }
 
@@ -871,23 +872,19 @@ Item {
         return false;
     }
 
-    function buildBluetoothStatusText() {
+    function buildBluetoothIdleStatusText() {
         if (!bluetoothAvailable) return "Unavailable";
         if (!bluetoothEnabled) return "Off";
-
-        const devices = bluetoothDeviceValues || [];
-        const connectedNames = [];
-
-        for (let index = 0; index < devices.length; index++) {
-            const device = devices[index];
-            if (device && device.connected)
-                connectedNames.push(bluetoothDeviceName(device));
-        }
-
-        if (connectedNames.length === 1) return connectedNames[0];
-        if (connectedNames.length > 1) return connectedNames[0] + " +" + (connectedNames.length - 1);
         if (bluetoothAdapter.discovering) return "Scanning";
         return bluetoothBusy ? "Working..." : "On";
+    }
+
+    function cycleBluetoothDevice() {
+        const devices = bluetoothConnectedDevices;
+        if (devices.length < 2) return;
+
+        const nextIndex = (bluetoothSelectedDeviceIndex + 1) % devices.length;
+        bluetoothSelectedDevicePath = devices[nextIndex].dbusPath;
     }
 
     function toggleBluetoothEnabled() {
@@ -1712,50 +1709,86 @@ Item {
                         anchors.bottomMargin: 8
                         height: 30
 
-                        Text {
-                            anchors.left: parent.left
-                            anchors.right: bluetoothChevron.left
-                            anchors.rightMargin: 8
-                            anchors.top: parent.top
-                            text: "Bluetooth"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            font.family: textFontFamily
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: controlCenter.toggleConnectivityOverlay("bluetooth")
                         }
 
-                        Text {
+                        Item {
                             anchors.left: parent.left
-                            anchors.right: bluetoothBatteryLabel.visible
-                                ? bluetoothBatteryLabel.left
-                                : bluetoothChevron.left
-                            anchors.rightMargin: 8
-                            anchors.bottom: parent.bottom
-                            text: bluetoothStatusText
-                            color: controlCenter.textSecondary
-                            font.pixelSize: 10
-                            font.family: textFontFamily
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            id: bluetoothBatteryLabel
                             anchors.right: bluetoothChevron.left
                             anchors.rightMargin: 7
-                            anchors.bottom: parent.bottom
-                            visible: controlCenter.bluetoothStatusBatteryPercent >= 0
-                            text: controlCenter.bluetoothStatusBatteryPercent + "%"
-                            color: controlCenter.bluetoothBatteryColor(controlCenter.bluetoothStatusBatteryPercent)
-                            font.pixelSize: 10
-                            font.family: textFontFamily
-                            font.weight: Font.DemiBold
+                            height: parent.height
 
-                            Behavior on color {
-                                ColorAnimation {
-                                    duration: StyleTokens.durationFast
+                            Text {
+                                anchors.left: parent.left
+                                anchors.right: bluetoothDeviceCounter.visible ? bluetoothDeviceCounter.left : parent.right
+                                anchors.rightMargin: 8
+                                anchors.top: parent.top
+                                text: "Bluetooth"
+                                color: controlCenter.textPrimary
+                                font.pixelSize: 13
+                                font.family: controlCenter.textFontFamily
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                id: bluetoothDeviceCounter
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.topMargin: 2
+                                visible: controlCenter.bluetoothConnectedDevices.length > 1
+                                text: (controlCenter.bluetoothSelectedDeviceIndex + 1)
+                                    + "/" + controlCenter.bluetoothConnectedDevices.length + " ↻"
+                                color: bluetoothDeviceCycleArea.containsMouse ? controlCenter.textPrimary
+                                    : controlCenter.cardAccent
+                                font.pixelSize: 10
+                                font.family: controlCenter.textFontFamily
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.right: bluetoothBatteryLabel.visible ? bluetoothBatteryLabel.left : parent.right
+                                anchors.rightMargin: bluetoothBatteryLabel.visible ? 8 : 0
+                                anchors.bottom: parent.bottom
+                                text: controlCenter.bluetoothStatusText
+                                color: controlCenter.textSecondary
+                                font.pixelSize: 10
+                                font.family: controlCenter.textFontFamily
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                id: bluetoothBatteryLabel
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                visible: !!controlCenter.bluetoothSelectedDevice
+                                text: controlCenter.bluetoothStatusBatteryPercent >= 0
+                                    ? controlCenter.bluetoothStatusBatteryPercent + "%" : "—"
+                                color: controlCenter.bluetoothStatusBatteryPercent >= 0
+                                    ? controlCenter.bluetoothBatteryColor(controlCenter.bluetoothStatusBatteryPercent)
+                                    : controlCenter.textSecondary
+                                font.pixelSize: 10
+                                font.family: controlCenter.textFontFamily
+                                font.weight: Font.DemiBold
+
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: StyleTokens.durationFast
+                                    }
                                 }
+                            }
+
+                            MouseArea {
+                                id: bluetoothDeviceCycleArea
+                                anchors.fill: parent
+                                enabled: bluetoothDeviceCounter.visible
+                                hoverEnabled: enabled
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: controlCenter.cycleBluetoothDevice()
                             }
                         }
 
@@ -1768,11 +1801,6 @@ Item {
                             font.pixelSize: 17
                             font.family: textFontFamily
                             font.weight: Font.DemiBold
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: controlCenter.toggleConnectivityOverlay("bluetooth")
                         }
                     }
                 }

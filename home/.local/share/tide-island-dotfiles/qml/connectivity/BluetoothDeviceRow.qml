@@ -25,11 +25,9 @@ Rectangle {
         if (section === "paired") return "Connect";
         return pairing ? "Pairing" : "Pair";
     }
-    readonly property string subtitleText: section === "connected"
-        ? "Connected"
-        : (hasProvider && provider.bluetoothDeviceSubtitle
-            ? provider.bluetoothDeviceSubtitle(device)
-            : "")
+    readonly property string subtitleText: hasProvider && provider.bluetoothDeviceSubtitle
+        ? provider.bluetoothDeviceSubtitle(device)
+        : ""
     readonly property color iconColor: section === "available" ? root.textSecondary : root.accentColor
 
     width: parent ? parent.width : 0
