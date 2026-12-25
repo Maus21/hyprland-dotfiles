@@ -19,7 +19,7 @@ pcall(dofile, home .. "/.config/hypr/hardware.lua")
 
 -- Set programs that you use
 local terminal = "kitty"
-local fileManager = "kitty -e yazi"
+local fileManager = "dolphin"
 
 -------------------
 ---- AUTOSTART ----

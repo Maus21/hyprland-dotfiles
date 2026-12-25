@@ -11,6 +11,7 @@ application/json=nvim.desktop;
 application/xhtml+xml=helium.desktop;
 application/x-docbook+xml=nvim.desktop;
 application/x-yaml=nvim.desktop;
+inode/directory=org.kde.dolphin.desktop;
 text/html=helium.desktop;
 text/markdown=nvim.desktop;
 text/plain=nvim.desktop;

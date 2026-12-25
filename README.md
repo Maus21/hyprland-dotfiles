@@ -8,7 +8,7 @@ into the target home, and keeps machine-specific display state out of Git.
 
 - Hyprland configuration, adaptive workspace layout, animation presets, helpers, and seven coordinated themes
 - Customized Tide Island QML, settings template, launcher, notification handling, and user service
-- Kitty, LazyVim, Yazi, Btop, Fish, Fastfetch, and Anifetch with its GIF
+- Dolphin (`Super+E`), Kitty, LazyVim, Btop, Fish, Fastfetch, and Anifetch with its GIF
 - EasyEffects, pavucontrol, PipeWire overrides, GTK styling, fonts, and icons
 - Helium as the default browser, Chromium as a fallback, and a safe extension restoration list
 - Bluetui and NetworkManager's `nmtui`, including desktop launchers
