@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import IslandBackend
-import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Widgets
@@ -77,15 +76,11 @@ Item {
 
     property int draggingFromWorkspace: -1
     property int draggingTargetWorkspace: -1
-    property string draggingAddress: ""
-    property string settlingAddress: ""
     property string hoveredAddress: ""
-    property string pressedAddress: ""
     property var windowToplevels: []
     property var windowMoveHints: ({})
-    property var previewsByWorkspace: ({})
+    property var workspacePreviewLayers: ({})
     property string _toplevelSig: ""
-    readonly property var emptyPreviews: []
     readonly property var toplevelValues: ToplevelManager.toplevels && ToplevelManager.toplevels.values ? ToplevelManager.toplevels.values : []
 
     signal closeRequested()
@@ -119,6 +114,19 @@ Item {
     function workspaceOffset(wsId) {
         const s = wsId>0?wsId:1
         return { x:(workspaceImplicitWidth+workspaceSpacing)*getWsColumn(s), y:(workspaceImplicitHeight+workspaceSpacing)*getWsRow(s) }
+    }
+    function setWorkspacePreviewLayer(row, column, layer) {
+        const key = row + ":" + column;
+        const layers = Object.assign({}, workspacePreviewLayers);
+        if (layer)
+            layers[key] = layer;
+        else
+            delete layers[key];
+        workspacePreviewLayers = layers;
+    }
+
+    function workspacePreviewLayer(wsId) {
+        return workspacePreviewLayers[getWsRow(wsId) + ":" + getWsColumn(wsId)] || null;
     }
     function clamp(v,lo,hi) { const n=Number(v); return isFinite(n)?Math.max(lo,Math.min(hi,n)):lo }
     function tWidth(md) { if(!md) return monitor?monitor.width:(screen?screen.width:1920); return (md.transform&1)?md.height:md.width }
@@ -191,6 +199,11 @@ Item {
         nh[k] = h
         windowMoveHints = nh
     }
+    function clearWindowMoveHint(addr) {
+        const hints = Object.assign({}, windowMoveHints);
+        delete hints[addr];
+        windowMoveHints = hints;
+    }
     function clearMatchedWindowMoveHints() {
         const hints = windowMoveHints || {}
         const ba = hyprlandData && hyprlandData.windowByAddress ? hyprlandData.windowByAddress : {}
@@ -215,39 +228,9 @@ Item {
         return ra.startsWith("0x") ? ra.toLowerCase() : ("0x"+ra).toLowerCase()
     }
 
-    function refreshWorkspacePreviews() {
-        const windows = hyprlandData && hyprlandData.windowByAddress ? hyprlandData.windowByAddress : {};
-        const previews = {};
-        for (const toplevel of windowToplevels) {
-            const address = normalizeToplevelAddress(toplevel);
-            const window = windows[address];
-            if (!window || !window.workspace)
-                continue;
-
-            const hint = windowMoveHint(address);
-            const workspace = hint && hint.workspace !== undefined ? hint.workspace : window.workspace.id;
-            if (!previews[workspace])
-                previews[workspace] = [];
-            previews[workspace].push(toplevel);
-        }
-
-        let changed = Object.keys(previews).length !== Object.keys(previewsByWorkspace).length;
-        for (const workspace in previews) {
-            const previous = previewsByWorkspace[workspace];
-            const next = previews[workspace];
-            if (previous && previous.length === next.length && next.every((item, index) => item === previous[index]))
-                previews[workspace] = previous;
-            else
-                changed = true;
-        }
-        if (changed)
-            previewsByWorkspace = previews;
-    }
-
     function clearToplevels() {
         refreshTimer.stop()
-        draggingFromWorkspace = -1; draggingTargetWorkspace = -1; draggingAddress = ""
-        settlingAddress = ""; hoveredAddress = ""; pressedAddress = ""
+        draggingFromWorkspace = -1; draggingTargetWorkspace = -1; hoveredAddress = ""
         windowMoveHints = ({}); _toplevelSig = ""
         if (windowToplevels.length > 0) windowToplevels = []
     }
@@ -275,8 +258,6 @@ Item {
     onShowConditionChanged: showCondition ? scheduleRefresh() : clearToplevels()
     onWorkspaceGroupChanged: scheduleRefresh()
     onToplevelValuesChanged: scheduleRefresh()
-    onWindowToplevelsChanged: refreshWorkspacePreviews()
-    onWindowMoveHintsChanged: refreshWorkspacePreviews()
     Component.onCompleted: scheduleRefresh()
 
     Timer { id: refreshTimer; interval: 80; repeat: false; onTriggered: root.refreshToplevels() }
@@ -285,7 +266,6 @@ Item {
         target: root.hyprlandData
         function onWindowByAddressChanged() {
             root.clearMatchedWindowMoveHints();
-            root.refreshWorkspacePreviews();
             root.scheduleRefresh();
         }
     }
@@ -331,6 +311,7 @@ Item {
                         spacing: root.workspaceSpacing
                         Repeater {
                             model: root.columns
+                            onItemRemoved: (index, item) => root.setWorkspacePreviewLayer(wsRow.index, index, null)
                             delegate: Rectangle {
                                 id: wsCell
                                 required property int index
@@ -341,6 +322,8 @@ Item {
                                 property bool atRight: col === root.columns-1
                                 property bool atTop: wsRow.index === 0
                                 property bool atBottom: wsRow.index === root.rows-1
+
+                                Component.onCompleted: root.setWorkspacePreviewLayer(wsRow.index, index, previewLayer)
 
                                 implicitWidth: root.workspaceImplicitWidth
                                 implicitHeight: root.workspaceImplicitHeight
@@ -376,37 +359,8 @@ Item {
                                     }
 
                                     Item {
+                                        id: previewLayer
                                         anchors.fill: parent
-                                        Repeater {
-                                            model: root.previewsByWorkspace[wsCell.wsValue] || root.emptyPreviews
-                                            delegate: WorkspaceOverviewWindow {
-                                                id: clippedTile
-                                                required property var modelData
-                                                readonly property string addr: root.normalizeToplevelAddress(modelData)
-                                                readonly property var vwd: root.hyprlandData&&root.hyprlandData.windowByAddress ? root.hyprlandData.windowByAddress[addr] : null
-                                                readonly property var mh: root.windowMoveHint(addr)
-                                                readonly property var ph: mh&&mh.x!==undefined&&mh.y!==undefined ? mh : null
-                                                property int monId: vwd&&vwd.monitor!==undefined ? vwd.monitor : -1
-                                                property var srcMon: root.findMonitorData(monId)
-                                                property real distL: Math.max(initX,0)
-                                                property real distR: Math.max(root.workspaceImplicitWidth-(initX+targetWindowWidth),0)
-                                                property real distT: Math.max(initY,0)
-                                                property real distB: Math.max(root.workspaceImplicitHeight-(initY+targetWindowHeight),0)
-                                                windowData: vwd; toplevel: modelData
-                                                previewEnabled: root.previewsEnabled
-                                                positionOverride: ph; scale: root.scale
-                                                monitorData: srcMon||root.monitorData; widgetMonitor: root.monitorData
-                                                xOffset: 0; yOffset: 0; centerIcons: root.centerIcons
-                                                visibilityOpacity: addr===root.draggingAddress||addr===root.settlingAddress ? 0 : 1
-                                                hovered: root.hoveredAddress===addr
-                                                pressed: root.pressedAddress===addr
-                                                topLeftRadius: Math.max((wsCell.atLeft&&wsCell.atTop?root.largeWorkspaceRadius:root.smallWorkspaceRadius)-Math.max(distL,distT), root.windowCornerRadius)
-                                                topRightRadius: Math.max((wsCell.atRight&&wsCell.atTop?root.largeWorkspaceRadius:root.smallWorkspaceRadius)-Math.max(distR,distT), root.windowCornerRadius)
-                                                bottomLeftRadius: Math.max((wsCell.atLeft&&wsCell.atBottom?root.largeWorkspaceRadius:root.smallWorkspaceRadius)-Math.max(distL,distB), root.windowCornerRadius)
-                                                bottomRightRadius: Math.max((wsCell.atRight&&wsCell.atBottom?root.largeWorkspaceRadius:root.smallWorkspaceRadius)-Math.max(distR,distB), root.windowCornerRadius)
-                                                z: (vwd&&vwd.fullscreen?30:20)+(vwd&&vwd.floating?5:0)
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -478,7 +432,6 @@ Item {
                         property bool atL: wsCol===0; property bool atR: wsCol===root.columns-1
                         property bool atT: wsRow===0; property bool atB: wsRow===root.rows-1
                         property bool settling: false
-                        property int settleTarget: -1
                         property real lastMouseX: 0
                         property real lastMouseY: 0
 
@@ -491,41 +444,50 @@ Item {
                         monitorData: srcMon||root.monitorData; widgetMonitor: root.monitorData
                         xOffset: offX; yOffset: offY; centerIcons: root.centerIcons
                         draggingActive: Drag.active
-                        visibilityOpacity: Drag.active||settling ? 1 : 0
-                        pressed: drag.pressed; hovered: drag.containsMouse
+                        // Reparent only the visual so the capture and mouse grab survive the drag.
+                        workspacePreviewParent: Drag.active || settling || wsId <= 0 ? null : root.workspacePreviewLayer(wsId)
+                        pressed: drag.pressed
+                        hovered: drag.containsMouse || root.hoveredAddress === addr
                         topLeftRadius: Math.max((atL&&atT?root.largeWorkspaceRadius:root.smallWorkspaceRadius)-Math.max(distL,distT), root.windowCornerRadius)
                         topRightRadius: Math.max((atR&&atT?root.largeWorkspaceRadius:root.smallWorkspaceRadius)-Math.max(distR,distT), root.windowCornerRadius)
                         bottomLeftRadius: Math.max((atL&&atB?root.largeWorkspaceRadius:root.smallWorkspaceRadius)-Math.max(distL,distB), root.windowCornerRadius)
                         bottomRightRadius: Math.max((atR&&atB?root.largeWorkspaceRadius:root.smallWorkspaceRadius)-Math.max(distR,distB), root.windowCornerRadius)
-                        z: Drag.active?99999:(windowData&&windowData.fullscreen?30:20)+(windowData&&windowData.floating?5:0)
+                        z: Drag.active || settling ? 99999 : (windowData&&windowData.fullscreen?30:20)+(windowData&&windowData.floating?5:0)
 
                         // ── settle helpers ──
 
-                        Timer { id: restoreTimer; interval:80; repeat:false; onTriggered:{ dragTile.x=Math.round(dragTile.initX); dragTile.y=Math.round(dragTile.initY) } }
-                        Timer { id: settleTimer; interval:700; repeat:false
-                            onTriggered: {
-                                if (!dragTile.settling||finishTimer.running) return
-                                const o = root.workspaceOffset(dragTile.settleTarget)
-                                const mx = o.x+Math.max(0,root.workspaceImplicitWidth-dragTile.width)
-                                const my = o.y+Math.max(0,root.workspaceImplicitHeight-dragTile.height)
-                                dragTile.x = Math.round(root.clamp(dragTile.x,o.x,mx))
-                                dragTile.y = Math.round(root.clamp(dragTile.y,o.y,my))
-                                finishTimer.restart()
+                        Timer {
+                            id: settleTimer
+                            interval: 700
+                            onTriggered: root.clearWindowMoveHint(dragTile.addr)
+                        }
+                        Timer {
+                            id: finishTimer
+                            interval: 230
+                            onTriggered: dragTile.settling = false
+                        }
+                        Binding on x {
+                            when: !dragTile.Drag.active && (!dragTile.settling || finishTimer.running)
+                            value: dragTile.initX
+                            restoreMode: Binding.RestoreNone
+                        }
+                        Binding on y {
+                            when: !dragTile.Drag.active && (!dragTile.settling || finishTimer.running)
+                            value: dragTile.initY
+                            restoreMode: Binding.RestoreNone
+                        }
+
+                        onMhChanged: {
+                            if (settling && !mh) {
+                                settleTimer.stop();
+                                finishTimer.restart();
                             }
                         }
-                        Timer { id: finishTimer; interval:230; repeat:false; onTriggered: finishSettle() }
 
-                        function beginSettle(ws) { restoreTimer.stop(); settleTimer.stop(); finishTimer.stop(); settleTarget=ws; settling=true; root.settlingAddress=addr; settleTimer.restart() }
-                        function maybeSettle() {
-                            if (!settling||finishTimer.running||wsId!==settleTarget) return
-                            settleTimer.stop(); x=Math.round(initX); y=Math.round(initY); finishTimer.restart()
-                        }
-                        function finishSettle() { settleTimer.stop(); finishTimer.stop(); settling=false; settleTarget=-1; if(root.settlingAddress===addr) root.settlingAddress=""; x=Math.round(initX); y=Math.round(initY) }
                         function inWorkspace(lx,ly) {
                             const px=x+lx, py=y+ly
                             return px>=offX&&px<=offX+root.workspaceImplicitWidth&&py>=offY&&py<=offY+root.workspaceImplicitHeight
                         }
-                        onWsIdChanged: maybeSettle(); onInitXChanged: maybeSettle(); onInitYChanged: maybeSettle()
 
                         Drag.hotSpot.x: width/2
                         Drag.hotSpot.y: height/2
@@ -540,16 +502,17 @@ Item {
                             property bool draggingWindow: false
 
                             onPressed: (mouse) => {
-                                if (!dragTile.inWorkspace(mouse.x,mouse.y)) return
-                                root.pressedAddress = dragTile.addr
-                                if (mouse.button !== userConfig.mouseButton(userConfig.workspaceOverviewWindowDragButton)) return
+                                if (!dragTile.inWorkspace(mouse.x,mouse.y) || dragTile.mh) {
+                                    mouse.accepted = false;
+                                    return;
+                                }
                                 moved = false; draggingWindow = true
                                 dragTile.lastMouseX = dragTile.x + mouse.x
                                 dragTile.lastMouseY = dragTile.y + mouse.y
-                                root.draggingAddress = dragTile.addr
-                                if (root.settlingAddress===dragTile.addr) root.settlingAddress=""
                                 root.draggingFromWorkspace = dragTile.windowData&&dragTile.windowData.workspace ? dragTile.windowData.workspace.id : -1
-                                dragTile.Drag.active = true; dragTile.Drag.source = dragTile
+                                dragTile.Drag.active = true
+                                dragTile.settling = false
+                                finishTimer.stop()
                                 dragTile.Drag.hotSpot.x = mouse.x; dragTile.Drag.hotSpot.y = mouse.y
                             }
                             onPositionChanged: {
@@ -563,7 +526,6 @@ Item {
                                 if (!moved) moved = Math.abs(dragTile.x-dragTile.initX)>4||Math.abs(dragTile.y-dragTile.initY)>4
                             }
                             onReleased: {
-                                if (root.pressedAddress===dragTile.addr) root.pressedAddress=""
                                 if (!draggingWindow) return
                                 draggingWindow = false
                                 const isFloating = dragTile.windowData && dragTile.windowData.floating
@@ -573,17 +535,21 @@ Item {
                                 const moveWs = targetWs!==-1 && dragTile.windowData && dragTile.windowData.workspace && targetWs!==dragTile.windowData.workspace.id
                                 const moveFl = !moveWs && moved && isFloating
 
-                                dragTile.Drag.active = false
-
-                                if (moveWs) {
-                                    if (isFloating) { const dp = root.floatingWindowPosition(dragTile, targetWs); root.setWindowMoveHint(dragTile.addr, targetWs, dp.x, dp.y) }
-                                    else root.setWindowMoveHint(dragTile.addr, targetWs)
-                                    dragTile.beginSettle(targetWs)
-                                } else if (moveFl) {
-                                    const dp = root.floatingWindowPosition(dragTile, dragTile.wsId)
-                                    root.setWindowMoveHint(dragTile.addr, dragTile.wsId, dp.x, dp.y)
-                                    dragTile.beginSettle(dragTile.wsId)
+                                const destination = moveWs ? targetWs : dragTile.wsId;
+                                const dropPosition = isFloating && (moveWs || moveFl)
+                                    ? root.floatingWindowPosition(dragTile, destination) : null;
+                                if (moveWs || moveFl) {
+                                    dragTile.settling = true;
+                                    if (dropPosition)
+                                        root.setWindowMoveHint(dragTile.addr, destination, dropPosition.x, dropPosition.y);
+                                    else
+                                        root.setWindowMoveHint(dragTile.addr, destination);
+                                    settleTimer.restart();
+                                } else if (moved) {
+                                    dragTile.settling = true;
+                                    finishTimer.restart();
                                 }
+                                dragTile.Drag.active = false;
 
                                 if (moveWs && !isFloating) {
                                     const to = root.workspaceOffset(targetWs)
@@ -593,25 +559,21 @@ Item {
                                 }
 
                                 root.draggingFromWorkspace = -1; root.draggingTargetWorkspace = -1
-                                if (root.draggingAddress===dragTile.addr) root.draggingAddress=""
-                                if (moveWs) {
+                                if (moveWs)
                                     hyprDispatch.moveWindowToWorkspace(dragTile.addr, targetWs, false)
-                                    if (isFloating) { const dp = root.floatingWindowPosition(dragTile, targetWs); hyprDispatch.moveWindowToPosition(dragTile.addr, dp.x, dp.y, false) }
-                                } else if (moveFl) {
-                                    const dp = root.floatingWindowPosition(dragTile, dragTile.wsId)
-                                    hyprDispatch.moveWindowToPosition(dragTile.addr, dp.x, dp.y, false)
-                                } else if (!moved) {
+                                if (dropPosition)
+                                    hyprDispatch.moveWindowToPosition(dragTile.addr, dropPosition.x, dropPosition.y, false)
+                                if (!moveWs && !moveFl && !moved) {
                                     root.closeRequested()
                                     hyprDispatch.focusWindow(dragTile.addr)
-                                    restoreTimer.restart()
-                                } else restoreTimer.restart()
+                                }
                             }
                             onCanceled: {
-                                draggingWindow = false; dragTile.Drag.active = false
+                                draggingWindow = false
+                                dragTile.settling = true
+                                finishTimer.restart()
+                                dragTile.Drag.active = false
                                 root.draggingFromWorkspace = -1; root.draggingTargetWorkspace = -1
-                                if (root.draggingAddress===dragTile.addr) root.draggingAddress=""
-                                if (root.pressedAddress===dragTile.addr) root.pressedAddress=""
-                                restoreTimer.restart()
                             }
                         }
                     }

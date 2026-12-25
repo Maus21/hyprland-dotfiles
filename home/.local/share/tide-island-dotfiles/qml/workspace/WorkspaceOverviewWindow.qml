@@ -21,7 +21,7 @@ Item {
     property bool pressed: false
     property bool draggingActive: false
     property var positionOverride: null
-    property real visibilityOpacity: 1
+    property Item workspacePreviewParent: null
     property real topLeftRadius: 18
     property real topRightRadius: 18
     property real bottomLeftRadius: 18
@@ -77,7 +77,7 @@ Item {
         ? Quickshell.iconPath(iconThemeName, "image-missing")
         : ""
     readonly property real baseOpacity: !windowData ? 0 : (widgetMonitor && windowData.monitor === widgetMonitor.id ? 1 : 0.46)
-    readonly property bool previewActive: previewEnabled && !!toplevel && visible && opacity > 0
+    readonly property bool previewActive: previewEnabled && !!toplevel && visible && baseOpacity > 0
 
     function resolveIconThemeName(rawName) {
         const name = String(rawName === undefined || rawName === null ? "" : rawName).trim();
@@ -97,11 +97,8 @@ Item {
                 : name;
         }
     }
-    x: initX
-    y: initY
     width: targetWindowWidth
     height: targetWindowHeight
-    opacity: baseOpacity * visibilityOpacity
 
     Behavior on x {
         enabled: !root.draggingActive
@@ -136,7 +133,14 @@ Item {
     }
 
     ClippingRectangle {
-        anchors.fill: parent
+        parent: root.workspacePreviewParent || root
+        x: root.workspacePreviewParent ? root.x - root.xOffset : 0
+        y: root.workspacePreviewParent ? root.y - root.yOffset : 0
+        width: root.width
+        height: root.height
+        visible: root.visible
+        opacity: root.baseOpacity
+        z: root.workspacePreviewParent ? root.z : 0
         color: "transparent"
         contentUnderBorder: true
         antialiasing: true
